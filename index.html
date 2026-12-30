@@ -150,9 +150,9 @@
                                 background: #f3f6f6; color: #1f2a2e; cursor: pointer; text-align: left; }
 
         /* okno "Kiedy jechać" */
-        #when { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.5); display: flex; align-items: flex-start;
+        #when, #prices { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.5); display: flex; align-items: flex-start;
                 justify-content: center; overflow: auto; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px; }
-        #when .sheet { background: var(--bg); color: var(--ink); width: 100%; max-width: 860px; border-radius: 14px; padding: 16px;
+        #when .sheet, #prices .sheet { background: var(--bg); color: var(--ink); width: 100%; max-width: 860px; border-radius: 14px; padding: 16px;
                        box-shadow: 0 8px 30px rgba(0,0,0,.4); }
         .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
         .sheet-head b { font-size: 18px; }
@@ -173,6 +173,27 @@
         .pcell a { margin-left: 6px; text-decoration: none; }
         .src { font-size: 10px; margin-left: 4px; }
         .src-api { color: #2e9e5b; } .src-manual { color: #2a86c9; } .src-sample { color: #999; }
+
+        /* okno "Ceny" */
+        #prices h3 { margin: 18px 0 4px; font-size: 16px; }
+        #prices a { color: var(--accent); }
+        .bars { position: relative; margin: 10px 0 4px; }
+        .bar { display: grid; grid-template-columns: 88px 1fr 48px; gap: 8px; align-items: center; padding: 5px 0; font-size: 14px; }
+        .bar .track { position: relative; height: 16px; }
+        .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; background: #8b989c; }
+        .bar.main .fill { background: var(--accent); }
+        .bar .eu { position: absolute; top: -5px; bottom: -5px; border-left: 2px dashed var(--ink); }
+        .bar > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+        .bar.main > :first-child, .bar.main > :last-child { font-weight: 700; }
+        .ptable { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .ptable th, .ptable td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+        .ptable th:first-child, .ptable td:first-child { text-align: left; }
+        .ptable small { display: block; color: var(--muted); white-space: nowrap; }
+        .ptable .none { color: var(--muted); font-size: 12px; white-space: nowrap; }
+        #bTable th:first-child, #bTable td:first-child { position: sticky; left: 0; background: var(--bg); }
+        .entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0;
+                 border-bottom: 1px solid var(--line); font-size: 14px; }
+        .entry button { border: 0; background: transparent; cursor: pointer; padding: 6px 10px; }
 
         @media (max-width: 700px) {
           #panel { position: fixed; inset: 0; width: 100%; transform: translateX(-100%); transition: transform .2s;
@@ -204,11 +225,13 @@
                 <div id="results" hidden></div>
             </div>
             <button id="whenBtn" class="iconbtn" aria-label="Kiedy jechać">📅</button>
+            <button id="pricesBtn" class="iconbtn" aria-label="Ceny: porównanie krajów i koszyk turysty">💶</button>
         </div>
         <div id="routesheet" hidden></div>
     </div>
 </div>
 <div id="when" hidden></div>
+<div id="prices" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -455,6 +478,34 @@
         seasonNote: "Najlepiej maj–wrzesień, gdy kursują prom i dłuższe rozkłady. W lecie robi się bardzo gorąco.",
         tips: ["Sprawdź godzinę ostatniego promu powrotnego.", "Do Gjirokastry zabierz wygodne buty.", "Dzień jest napięty, nie planuj więcej punktów."] },
     ];
+
+    /* Poziom cen, średnia UE = 100. Eurostat, zbiór prc_ppp_ind_1 (wskaźnik PLI_EU27_2020). Jak odświeżyć: ZRODLA.md */
+    const PLI = {
+      year: 2025, updated: "17.12.2026",
+      url: "https://ec.europa.eu/eurostat/databrowser/view/prc_ppp_ind_1/default/table?lang=en",
+      countries: { AL: "Albania", ME: "Czarnogóra", HR: "Chorwacja", EL: "Grecja" },
+      categories: {   // klucz = kod Eurostatu (ppp_cat18)
+        A010101: { label: "Jedzenie (sklepy)",            AL: 102.7, ME: 84.2, HR: 101.9, EL: 104.5 },
+        A0111:   { label: "Restauracje i noclegi",        AL: 52.8,  ME: 70.3, HR: 92.6,  EL: 85.9 },
+        A0102:   { label: "Alkohol i tytoń",              AL: 81.7,  ME: 70.9, HR: 89.8,  EL: 93.5 },
+        A0107:   { label: "Transport",                    AL: 78.7,  ME: 79.6, HR: 86.0,  EL: 81.8 },
+        A010702: { label: "Paliwo",                       AL: 110.5, ME: 85.9, HR: 92.5,  EL: 104.6 },
+        E011:    { label: "Wszystkie wydatki domowe",     AL: 71.7,  ME: 65.6, HR: 77.4,  EL: 84.8 },
+      },
+      foodAL: { 2022: 84.9, 2023: 90.8, 2024: 99.6 },   // wcześniejsze lata: jedzenie w Albanii
+    };
+
+    /* Koszyk turysty: co i gdzie można wpisać. Ceny wpisuje użytkownik, w kodzie nie ma żadnych. */
+    const BASKET_ITEMS = {
+      kawa:   { label: "Kawa",         unit: "1 espresso" },
+      obiad:  { label: "Obiad",        unit: "danie główne i napój, 1 osoba" },
+      lezak:  { label: "Leżak",        unit: "2 leżaki i parasol, 1 dzień" },
+      nocleg: { label: "Nocleg",       unit: "pokój dla 2 osób, 1 noc" },
+      auto:   { label: "Wynajem auta", unit: "małe auto, 1 dzień" },
+    };
+    const TOWNS = { tirana: "Tirana", durres: "Durrës", berat: "Berat", vlore: "Vlorë", dhermi: "Dhermi", himara: "Himarë",
+      saranda: "Sarandë", ksamil: "Ksamil", gjirokastra: "Gjirokastra", shkoder: "Szkodra", theth: "Theth",
+      valbona: "Valbona", pogradec: "Pogradec", korce: "Korçë" };
 
     /* Uproszczony zarys kraju ([lon, lat]) - pokazuje się tylko, gdy kafelki mapy się nie ładują */
     const COUNTRY_OUTLINE = [[19.37,41.85],[19.40,42.03],[19.35,42.15],[19.42,42.36],[19.62,42.58],[19.85,42.47],[20.07,42.55],
@@ -1133,6 +1184,114 @@
       $("whenBtn").onclick = openWhen;
     }
 
+    /* ============ CENY (okno): poziom cen w krajach (Eurostat) + koszyk turysty ============ */
+    const pct = n => n.toFixed(1).replace(".", ",");
+    const lek = n => `${Math.round(n).toLocaleString("pl-PL")} lek`;
+    const basketState = { month: new Date().getMonth(), year: new Date().getFullYear() };
+    function renderPli() {
+      const c = PLI.categories[$("pCat").value], max = 120;    // skala słupków: 0-120
+      $("pBars").innerHTML = Object.entries(PLI.countries).map(([k, name]) => `
+        <div class="bar${k === "AL" ? " main" : ""}"><span>${name}</span>
+          <span class="track"><span class="fill" style="width:${c[k] / max * 100}%"></span><span class="eu" style="left:${100 / max * 100}%"></span></span>
+          <span>${pct(c[k])}</span></div>`).join("");
+    }
+    /* Wpisy są tylko w localStorage tej przeglądarki: { id, town, item, year, month (0-11), price w lekach } */
+    function basketEntries() {
+      const a = lsGet("basket");
+      return Array.isArray(a) ? a.filter(e => e && TOWNS[e.town] && BASKET_ITEMS[e.item] && MONTHS[e.month] && e.price > 0) : [];
+    }
+    function renderBasket() {
+      const { month, year } = basketState, all = basketEntries();
+      const now = all.filter(e => e.month === month && e.year === year);
+      $("bTable").innerHTML = `<thead><tr><th>Miejscowość</th>${Object.values(BASKET_ITEMS).map(i => `<th>${i.label}</th>`).join("")}</tr></thead><tbody>` +
+        Object.entries(TOWNS).map(([t, name]) => `<tr><td>${name}</td>${Object.keys(BASKET_ITEMS).map(i => {
+          const p = now.filter(e => e.town === t && e.item === i).map(e => e.price), a = avg(p);
+          return a == null ? `<td class="none">brak danych</td>`
+            : `<td>${lek(a)}<small>ok. ${zl(a * ALL_TO_PLN)}</small><small>${p.length} ${plural(p.length, "wpis", "wpisy", "wpisów")}</small></td>`;
+        }).join("")}</tr>`).join("") + "</tbody>";
+      $("bList").innerHTML = all.length ? all.slice().reverse().map(e => `<div class="entry">
+          <span>${TOWNS[e.town]}, ${MONTHS[e.month]} ${+e.year}: ${BASKET_ITEMS[e.item].label}, <b>${lek(e.price)}</b></span>
+          <button data-del="${+e.id}" aria-label="Usuń wpis">✕</button></div>`).join("") : `<p class="note">Nie masz jeszcze wpisów.</p>`;
+      $("bCount").textContent = all.length;
+    }
+    function addBasketEntry() {
+      const msg = $("bMsg"), price = Number($("bPrice").value), month = +$("bMonth").value, year = +$("bYear").value, now = new Date();
+      if (!(price >= 1)) { msg.textContent = "Wpisz cenę w lekach, co najmniej 1."; return; }
+      if (year === now.getFullYear() && month > now.getMonth()) { msg.textContent = "Ten miesiąc jeszcze nie nadszedł. Wybierz miesiąc, w którym widziano tę cenę."; return; }
+      const list = basketEntries(), id = Math.max(Date.now(), ...list.map(e => e.id + 1));
+      lsSet("basket", [...list, { id, town: $("bTown").value, item: $("bItem").value, year, month, price }]);
+      if (!basketEntries().some(e => e.id === id)) { msg.textContent = "Nie udało się zapisać: przeglądarka blokuje pamięć strony."; return; }
+      msg.textContent = "Zapisano w tej przeglądarce.";
+      $("bPrice").value = "";
+      basketState.month = month; basketState.year = year;
+      $("bViewMonth").value = month; $("bViewYear").value = year;
+      renderBasket();
+    }
+    function initPrices() {
+      const C = PLI.categories, food = C.A010101, names = Object.values(PLI.countries);
+      $("prices").innerHTML = `
+        <div class="sheet" role="dialog" aria-label="Ceny">
+          <div class="sheet-head"><b>Ceny</b><button id="pClose" aria-label="Zamknij">✕</button></div>
+          <h3>Albania na tle regionu</h3>
+          <p>Jedzenie w Albanii kosztowało w ${PLI.year} r. <b>${pct(food.AL)}% średniej UE</b> (w Czarnogórze ${pct(food.ME)}%).
+            W 2022 r. było to ${pct(PLI.foodAL[2022])}%, w 2024 r. ${pct(PLI.foodAL[2024])}%. Restauracje i noclegi: ${pct(C.A0111.AL)}%.</p>
+          <label>Co porównać<select id="pCat"></select></label>
+          <div class="bars" id="pBars"></div>
+          <p class="note">Poziom cen w ${PLI.year} r., średnia UE = 100 (linia przerywana). Więcej niż 100 = drożej niż średnio w UE.</p>
+          <details><summary>Wszystkie liczby</summary><div class="tblwrap"><table class="ptable">
+            <thead><tr><th>UE = 100</th>${names.map(n => `<th>${n}</th>`).join("")}</tr></thead>
+            <tbody>${Object.values(C).map(c => `<tr><td>${c.label}</td>${Object.keys(PLI.countries).map(k => `<td>${pct(c[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
+          <p class="note">Źródło: <a href="${PLI.url}" target="_blank" rel="noopener">Eurostat, prc_ppp_ind_1</a>, aktualizacja ${PLI.updated}.
+            To średnie dla całych krajów i całego roku. Nie pokazują różnic między miastami ani cen w sezonie.</p>
+
+          <h3>Koszyk turysty</h3>
+          <p>Średnie z cen, które wpiszesz poniżej, według miejscowości i miesiąca.</p>
+          <div class="box"><b>Wpisy widzisz tylko Ty.</b> Zapisują się w tej przeglądarce, nie trafiają do innych użytkowników mapy
+            i znikną po wyczyszczeniu danych strony.</div>
+          <form id="bForm" class="box" novalidate>
+            <div class="grid2">
+              <label>Miejscowość<select id="bTown"></select></label>
+              <label>Co<select id="bItem"></select></label>
+              <label>Miesiąc<select id="bMonth"></select></label>
+              <label>Rok<select id="bYear"></select></label>
+            </div>
+            <label>Cena w lekach (<span id="bUnit"></span>)<input type="number" id="bPrice" inputmode="numeric" min="1" step="any"></label>
+            <p><button class="btn" type="submit">Zapisz u mnie</button></p>
+            <p id="bMsg" class="note" role="status"></p>
+          </form>
+          <div class="grid2">
+            <label>Pokaż miesiąc<select id="bViewMonth"></select></label>
+            <label>Rok<select id="bViewYear"></select></label>
+          </div>
+          <div class="tblwrap"><table id="bTable" class="ptable"></table></div>
+          <p class="note">Złotówki liczone po orientacyjnym kursie 1 lek ≈ ${String(ALL_TO_PLN).replace(".", ",")} zł.</p>
+          <details><summary>Twoje wpisy (<span id="bCount">0</span>)</summary><div id="bList"></div></details>
+        </div>`;
+      Object.entries(C).forEach(([k, c]) => $("pCat").add(new Option(c.label, k)));
+      Object.entries(TOWNS).forEach(([k, n]) => $("bTown").add(new Option(n, k)));
+      Object.entries(BASKET_ITEMS).forEach(([k, i]) => $("bItem").add(new Option(i.label, k)));
+      const thisYear = new Date().getFullYear();
+      const years = [...new Set([thisYear, thisYear - 1, thisYear - 2, ...basketEntries().map(e => +e.year)])].sort((a, b) => b - a);
+      ["bMonth", "bViewMonth"].forEach(id => { MONTHS.forEach((m, i) => $(id).add(new Option(m, i))); $(id).value = basketState.month; });
+      ["bYear", "bViewYear"].forEach(id => { years.forEach(y => $(id).add(new Option(y, y))); $(id).value = basketState.year; });
+      const unit = () => { $("bUnit").textContent = BASKET_ITEMS[$("bItem").value].unit; };
+      unit(); renderPli();
+      $("pCat").onchange = renderPli;
+      $("bItem").onchange = unit;
+      $("bForm").onsubmit = e => { e.preventDefault(); addBasketEntry(); };
+      $("bViewMonth").onchange = e => { basketState.month = +e.target.value; renderBasket(); };
+      $("bViewYear").onchange = e => { basketState.year = +e.target.value; renderBasket(); };
+      $("bList").onclick = e => {
+        const b = e.target.closest("[data-del]");
+        if (b) { lsSet("basket", basketEntries().filter(x => x.id !== +b.dataset.del)); renderBasket(); }
+      };
+      const close = () => { $("prices").hidden = true; };
+      $("pClose").onclick = close;
+      $("prices").addEventListener("click", e => { if (e.target === $("prices")) close(); });
+      document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("prices").hidden) close(); });
+      $("pricesBtn").onclick = () => { $("prices").hidden = false; renderBasket(); };
+    }
+
     /* ============ PASEK NAD MAPĄ ============ */
     function initInfobar() {
       Object.entries(REGIONS).forEach(([k, r]) => $("ibRegion").add(new Option(r.label, k)));
@@ -1149,6 +1308,7 @@
     render();
     initInfobar();
     initWhen();
+    initPrices();
     updateWeatherBar();
     updateFlightInfobar();
     ensureFlights();
